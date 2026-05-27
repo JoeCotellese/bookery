@@ -25,7 +25,12 @@ from bookery.web import create_app
     type=int,
     help="Port to listen on (default: 5000).",
 )
-def serve(db_path: Path | None, host: str, port: int) -> None:
+@click.option(
+    "--reload/--no-reload",
+    default=False,
+    help="Enable debug mode with auto-reload on code changes.",
+)
+def serve(db_path: Path | None, host: str, port: int, reload: bool) -> None:
     """Launch the web UI for browsing the library."""
     resolved = resolve_db_path(db_path)
 
@@ -39,6 +44,6 @@ def serve(db_path: Path | None, host: str, port: int) -> None:
 
     app = create_app(catalog, providers=providers)  # type: ignore[arg-type]
     try:
-        app.run(host=host, port=port)
+        app.run(host=host, port=port, debug=reload, use_reloader=reload)
     finally:
         conn.close()
