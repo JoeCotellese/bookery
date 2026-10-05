@@ -10,6 +10,7 @@ from ebooklib import epub
 
 from bookery.cli import cli
 from bookery.formats.epub import _detect_isbn, read_epub_metadata
+from bookery.formats.mobi import parse_opf_metadata
 
 OBSERVED_BAD_ID = "3971178935"  # 10 digits, ISBN-10 weighted sum 285, 285 mod 11 = 10
 
@@ -77,3 +78,66 @@ def test_ac5_valid_isbn_found_after_invalid_one() -> None:
     """
     identifiers = {"calibre": OBSERVED_BAD_ID, "mobi-asin": "0306406152"}
     assert _detect_isbn(identifiers) == "0306406152"
+
+
+@pytest.mark.parametrize(
+    ("identifiers", "expected"),
+    [
+        ({"isbn": OBSERVED_BAD_ID}, None),
+        ({"isbn": OBSERVED_BAD_ID, "calibre": "0306406152"}, "0306406152"),
+        ({"isbn13": "9780306406158", "isbn10": "0306406152"}, "0306406152"),
+        ({"isbn-13": "9780306406158", "isbn-10": OBSERVED_BAD_ID}, None),
+        ({"isbn": "0306406152"}, "0306406152"),
+    ],
+)
+def test_ac6_explicit_isbn_schemes_are_checksum_validated(
+    identifiers: dict[str, str], expected: str | None
+) -> None:
+    """AC6: an identifier under an explicit isbn* scheme that fails its checksum is not
+    returned; the scan continues over the remaining identifiers (explicit and fallback)
+    and returns None only when no valid ISBN is found anywhere.
+
+    Unit level for the same reason as AC5: an EPUB fixture carries one identifier.
+    """
+    assert _detect_isbn(identifiers) == expected
+
+
+def _opf(identifiers: str) -> str:
+    return f"""\
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"
+            xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:title>The Non-Designer's Design Book</dc:title>
+{identifiers}
+  </metadata>
+</package>
+"""
+
+
+@pytest.mark.parametrize(
+    ("identifiers", "expected"),
+    [
+        (f'    <dc:identifier opf:scheme="ISBN">{OBSERVED_BAD_ID}</dc:identifier>', None),
+        (
+            f'    <dc:identifier opf:scheme="ISBN">{OBSERVED_BAD_ID}</dc:identifier>\n'
+            '    <dc:identifier opf:scheme="ISBN">978-0-306-40615-7</dc:identifier>',
+            "978-0-306-40615-7",
+        ),
+        ('    <dc:identifier opf:scheme="ISBN">080442957X</dc:identifier>', "080442957X"),
+    ],
+    ids=["lone-invalid", "invalid-then-valid", "valid-x-check-digit"],
+)
+def test_ac7_mobi_opf_isbn_is_checksum_validated(
+    tmp_path: Path, identifiers: str, expected: str | None
+) -> None:
+    """AC7: parse_opf_metadata (the MOBI/AZW OPF path, formats/mobi.py) applies the same
+    check: a checksum-failing opf:scheme="ISBN" value is skipped, a later valid one is
+    returned, and None is returned when none is valid."""
+    opf_file = tmp_path / "content.opf"
+    opf_file.write_text(_opf(identifiers))
+
+    result = parse_opf_metadata(opf_file)
+
+    assert result is not None
+    assert result.isbn == expected
