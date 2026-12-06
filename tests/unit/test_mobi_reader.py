@@ -2,6 +2,7 @@
 # ABOUTME: Tests extract_mobi() and assemble_epub_from_html() with mocked mobi library.
 
 import struct
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,24 @@ from bookery.formats.mobi import (
     extract_mobi,
     parse_opf_metadata,
 )
+
+
+def test_unpack_without_output_cleans_its_temp_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "book.mobi"
+    source.touch()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    with (
+        patch("bookery.formats.mobi.unpackBook", return_value=None),
+        pytest.raises(MobiReadError, match="Could not extract"),
+    ):
+        extract_mobi(source)
+
+    assert list(scratch.iterdir()) == []
 
 
 class TestExtractMobiEpubPath:
