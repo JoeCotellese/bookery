@@ -1,13 +1,15 @@
 # ABOUTME: Parses and validates rule-based collection queries into a small query IR.
 # ABOUTME: Pure module — owns the luqum dependency, no DB import; SQL lives in the resolver.
 
+import functools
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from luqum.exceptions import ParseError
-from luqum.parser import parser
 from luqum.tree import (
     AndOperation,
     From,
@@ -199,6 +201,52 @@ _RANGE_FIELD_MSG = (
 )
 
 
+_PARSER_LOCK = threading.Lock()
+_PARSER: Any = None
+
+
+def _get_parser() -> Any:
+    """Lazy-import luqum's parser with PLY table-build warnings silenced.
+
+    Why lazy: importing ``luqum.parser`` invokes ``ply.yacc.yacc()`` at module
+    load time. Deferring it keeps ``bookery --version`` and non-collection CLI
+    commands from paying the import/table-check cost or emitting parser noise.
+
+    Why wrap ``ply.yacc.yacc``: ``luqum`` 1.0 ships a prebuilt ``parsetab.py``
+    generated on Python <= 3.12. Starting in Python 3.13, CPython dedents
+    docstrings at compile time, invalidating PLY's grammar signature so PLY
+    rebuilds the LALR tables on first import, prints conflict warnings to
+    stderr via ``PlyLogger(sys.stderr)``, and attempts to write ``parser.out``
+    and ``parsetab.py`` into ``site-packages/luqum`` (see issue #317).
+
+    Why ``functools.partial`` (not a ``def`` wrapper): ``ply.yacc.yacc`` uses
+    ``sys._getframe(2)`` to locate the caller's grammar module; a C-level
+    ``partial`` adds no Python stack frame, so lookup still resolves
+    ``luqum.parser``.
+    """
+    global _PARSER
+    if _PARSER is not None:
+        return _PARSER
+
+    with _PARSER_LOCK:
+        if _PARSER is not None:
+            return _PARSER
+
+        import ply.yacc as yacc
+
+        orig_yacc = yacc.yacc
+        yacc.yacc = functools.partial(  # type: ignore[assignment]
+            orig_yacc, debug=False, errorlog=yacc.NullLogger()
+        )
+        try:
+            from luqum.parser import parser as luqum_parser
+        finally:
+            yacc.yacc = orig_yacc
+
+        _PARSER = luqum_parser
+        return _PARSER
+
+
 def parse_collection_query(raw: str) -> QueryNode:
     """Parse and validate a rule-based collection query into the query IR.
 
@@ -218,7 +266,7 @@ def parse_collection_query(raw: str) -> QueryNode:
         raise CollectionQueryError(_SYNTAX_MSG)
 
     try:
-        tree = parser.parse(text)
+        tree = _get_parser().parse(text)
     except ParseError as exc:
         raise CollectionQueryError(_SYNTAX_MSG) from exc
 

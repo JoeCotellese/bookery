@@ -1,9 +1,13 @@
 # ABOUTME: End-to-end tests for the Bookery CLI.
 # ABOUTME: Tests CLI commands via Click's CliRunner with real EPUB fixtures.
 
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
+import luqum
 from click.testing import CliRunner
 
 from bookery.cli import cli
@@ -127,3 +131,41 @@ class TestCliVersion:
         from bookery import __version__
 
         assert __version__ in result.output
+
+
+class TestCliStartupNoise:
+    """E2e tests ensuring CLI startup does not emit PLY/luqum parser warnings."""
+
+    def test_version_produces_empty_stderr_with_stale_luqum_parsetab(self, tmp_path: Path) -> None:
+        stale_site = tmp_path / "stale_site"
+        stale_luqum = stale_site / "luqum"
+        shutil.copytree(Path(luqum.__file__).parent, stale_luqum)
+        for pycache in stale_luqum.rglob("__pycache__"):
+            shutil.rmtree(pycache)
+        parsetab = stale_luqum / "parsetab.py"
+        text = parsetab.read_text(encoding="utf-8")
+        parsetab.write_text(
+            text.replace("_lr_signature = ", "_lr_signature = 'stale-signature-for-test'\n# ", 1),
+            encoding="utf-8",
+        )
+
+        env = os.environ.copy()
+        env["BOOKERY_DB"] = str(tmp_path / "library.db")
+        env["BOOKERY_LIBRARY_ROOT"] = str(tmp_path / "library")
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = f"{stale_site}{os.pathsep}{existing}" if existing else str(stale_site)
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from bookery.cli import cli; cli(['--version'], prog_name='bookery')",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "bookery, version" in proc.stdout
+        assert proc.stderr == ""
