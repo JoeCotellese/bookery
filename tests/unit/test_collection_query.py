@@ -1,6 +1,13 @@
 # ABOUTME: Unit tests for the pure collections query parser/validator module.
 # ABOUTME: Covers the scalar-field subset (exact/contains/prefix) and its error UX.
 
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import luqum
 import pytest
 
 from bookery.collections import (
@@ -302,3 +309,109 @@ class TestRejectedSyntax:
     def test_garbage_syntax_is_rejected(self) -> None:
         with pytest.raises(CollectionQueryError):
             parse_collection_query("genre:")
+
+
+def _copy_stale_luqum(tmp_path: Path) -> Path:
+    """Copy installed luqum into tmp_path with a mismatched parsetab signature."""
+    stale_site = tmp_path / "stale_site"
+    stale_luqum = stale_site / "luqum"
+    shutil.copytree(Path(luqum.__file__).parent, stale_luqum)
+    for pycache in stale_luqum.rglob("__pycache__"):
+        shutil.rmtree(pycache)
+
+    parsetab = stale_luqum / "parsetab.py"
+    text = parsetab.read_text(encoding="utf-8")
+    assert "_lr_signature = " in text
+    parsetab.write_text(
+        text.replace("_lr_signature = ", "_lr_signature = 'stale-signature-for-test'\n# ", 1),
+        encoding="utf-8",
+    )
+    return stale_site
+
+
+def _subprocess_env(tmp_path: Path, extra_pythonpath: Path | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    env["BOOKERY_DB"] = str(tmp_path / "library.db")
+    env["BOOKERY_LIBRARY_ROOT"] = str(tmp_path / "library")
+    if extra_pythonpath is not None:
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = (
+            f"{extra_pythonpath}{os.pathsep}{existing}" if existing else str(extra_pythonpath)
+        )
+    return env
+
+
+class TestParserLazyQuietImport:
+    def test_importing_bookery_cli_does_not_import_luqum_parser(self, tmp_path: Path) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys, bookery.cli; assert 'luqum.parser' not in sys.modules",
+            ],
+            capture_output=True,
+            text=True,
+            env=_subprocess_env(tmp_path),
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stderr == ""
+
+    def test_first_parse_with_stale_parsetab_is_silent_and_skips_parser_out(
+        self, tmp_path: Path
+    ) -> None:
+        stale_site = _copy_stale_luqum(tmp_path)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "from bookery.collections import parse_collection_query; "
+                    "cq = parse_collection_query('author:Tolkien'); "
+                    "assert cq.value == 'Tolkien'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            env=_subprocess_env(tmp_path, extra_pythonpath=stale_site),
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout == ""
+        assert proc.stderr == ""
+        assert not (stale_site / "luqum" / "parser.out").exists()
+
+    def test_first_parse_with_readonly_stale_parsetab_is_silent(self, tmp_path: Path) -> None:
+        stale_site = _copy_stale_luqum(tmp_path)
+        stale_luqum = stale_site / "luqum"
+        dirs = [stale_luqum, *(p for p in stale_luqum.rglob("*") if p.is_dir())]
+        files = [p for p in stale_luqum.rglob("*") if p.is_file()]
+        try:
+            for f in files:
+                f.chmod(0o444)
+            for d in reversed(dirs):
+                d.chmod(0o555)
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "from bookery.collections import parse_collection_query; "
+                        "cq = parse_collection_query('author:Tolkien'); "
+                        "assert cq.value == 'Tolkien'"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                env=_subprocess_env(tmp_path, extra_pythonpath=stale_site),
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+            assert proc.stdout == ""
+            assert proc.stderr == ""
+        finally:
+            for d in dirs:
+                d.chmod(0o755)
+            for f in files:
+                f.chmod(0o644)
