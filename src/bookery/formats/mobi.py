@@ -5,6 +5,8 @@ import io
 import logging
 import mimetypes
 import re
+import shutil
+import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
@@ -12,8 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ebooklib import epub
-from mobi import extract as mobi_extract
-from mobi.kindleunpack import unpackException
+from mobi.kindleunpack import unpackBook, unpackException
 
 from bookery.metadata.types import BookMetadata
 from bookery.util.text import strip_html
@@ -240,6 +241,30 @@ def split_html_by_anchors(html_content: str, nav_points: list[NcxNavPoint]) -> l
         )
 
     return chapters
+
+
+def mobi_extract(infile: str) -> tuple[str, str]:
+    """Own the unpack directory until a successful result hands it to the caller."""
+    directory = Path(tempfile.mkdtemp(prefix="mobiex"))
+    try:
+        unpackBook(infile, str(directory), epubver="A")
+        stem = Path(infile).stem
+        for output in (
+            directory / "mobi8" / f"{stem}.epub",
+            directory / "mobi7" / "book.html",
+            directory / f"{stem}.001.pdf",
+        ):
+            if output.is_file():
+                return str(directory), str(output)
+        raise ValueError(f"Could not extract from {infile}")
+    except BaseException:
+        try:
+            shutil.rmtree(directory)
+        except OSError:
+            logger.warning(
+                "Could not remove MOBI extraction directory %s", directory, exc_info=True
+            )
+        raise
 
 
 def extract_mobi(path: Path) -> MobiExtractResult:

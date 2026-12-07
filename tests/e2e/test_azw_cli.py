@@ -4,6 +4,7 @@
 import re
 import shutil
 import struct
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -160,3 +161,53 @@ def test_ac8_unsupported_suffix_lists_kindle_formats(tmp_path: Path) -> None:
     assert result.exit_code != 0
     assert re.search(r"\.azw\b", result.output)
     assert ".azw3" in result.output
+
+
+@pytest.mark.parametrize("command", ["convert", "info", "add"])
+def test_failed_drm_unpack_cleans_its_temp_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    source = _drm_copy(tmp_path / "locked.azw3")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    arguments = [command, str(source)]
+    if command == "add":
+        arguments.append("--no-match")
+
+    result = CliRunner().invoke(cli, arguments)
+
+    assert result.exit_code != 0
+    assert DRM_MESSAGE in " ".join(result.output.split())
+    assert list(scratch.iterdir()) == []
+
+
+def test_failed_corrupt_unpack_cleans_its_temp_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "broken.azw3"
+    source.write_bytes(b"not a Kindle file")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    result = CliRunner().invoke(cli, ["convert", str(source), "-o", str(tmp_path / "out")])
+
+    assert result.exit_code != 0
+    assert list(scratch.iterdir()) == []
+
+
+def test_successful_unpack_cleans_its_temp_directory_after_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _copy(tmp_path / "alice.azw3")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    output = tmp_path / "out"
+
+    result = CliRunner().invoke(cli, ["convert", str(source), "-o", str(output)])
+
+    assert result.exit_code == 0, result.output
+    assert len(list(output.rglob("*.epub"))) == 1
+    assert list(scratch.iterdir()) == []
