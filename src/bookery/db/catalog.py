@@ -32,6 +32,7 @@ from bookery.db.mapping import (
 from bookery.db.status import BookStatus, DeviceReadState, PushCandidate
 from bookery.metadata.author_names import author_key
 from bookery.metadata.genres import is_canonical_genre
+from bookery.metadata.title_correspondence import SeriesIdentity
 from bookery.metadata.types import BookMetadata
 
 
@@ -701,6 +702,7 @@ class LibraryCatalog:
         provenance: dict[str, str] | None = None,
         confidence: float | None = None,
         respect_locked: bool = False,
+        series_identity: SeriesIdentity | None = None,
         **fields: object,
     ) -> list[str]:
         """Update one or more fields on a cataloged book.
@@ -717,14 +719,38 @@ class LibraryCatalog:
         row is silently dropped from the update — this is what lets
         ``rematch`` avoid clobbering user-curated values.
 
-        Returns the list of field names that were actually written (after
-        locked-field filtering).
+        Provider series require a corresponding title or an ISBN hit. Pass
+        ``series_identity`` when not writing the candidate title or when the
+        candidate was found by ISBN. Direct edits (no source or "user") are
+        assertions, not provider proposals.
+
+        Returns the list of field names that were actually written.
 
         Raises:
             ValueError: If the book_id does not exist.
         """
         if not fields:
             return []
+
+        # Compare against the *old* title, even when this same update replaces
+        # it. An uncorroborated provider must not write either half of the pair.
+        provider_series = {
+            key
+            for key in ("series", "series_index")
+            if key in fields and (provenance or {}).get(key, source) not in (None, "user")
+        }
+        if provider_series:
+            current = self.get_by_id(book_id)
+            if current is None:
+                raise ValueError(f"Book with id {book_id} not found")
+            if series_identity is None:
+                title = fields.get("title")
+                series_identity = SeriesIdentity(title if isinstance(title, str) else "")
+            if not series_identity.matches(current.metadata.title):
+                for key in provider_series:
+                    del fields[key]
+                if not fields:
+                    return []
 
         if respect_locked:
             locked = self.get_locked_fields(book_id)

@@ -241,7 +241,14 @@ def rematch(
                 errors += 1
                 continue
 
-            result = match_one(epub_path, provider, review, output_dir, fetch_covers=fetch_covers)
+            result = match_one(
+                epub_path,
+                provider,
+                review,
+                output_dir,
+                fetch_covers=fetch_covers,
+                catalog_title=record.metadata.title,
+            )
 
             if result.cover_skipped:
                 console.print(
@@ -265,6 +272,7 @@ def rematch(
                     record.id,
                     source=source,
                     provenance=per_field_provenance or None,
+                    series_identity=result.series_identity,
                     respect_locked=True,
                     **fields,
                 )

@@ -7,8 +7,11 @@ import pytest
 
 from bookery.db.catalog import LibraryCatalog
 from bookery.db.connection import open_library
+from bookery.formats.epub import read_epub_metadata
+from bookery.metadata.candidate import MetadataCandidate
 from bookery.metadata.types import BookMetadata
 from bookery.web import create_app
+from bookery.web.candidate_payload import serialize_candidate
 
 
 @pytest.fixture
@@ -133,6 +136,51 @@ class TestWebIntegration:
         response = client.get("/books/1")
         html = response.data.decode()
         assert "Dune Messiah" in html
+
+    def test_edit_can_set_series_without_correspondence(self, client, catalog):
+        response = client.post(
+            "/books/1/edit",
+            data={"title": "Other Book", "authors": "A", "series": "Curated", "series_index": "4"},
+        )
+        assert response.status_code == 200
+        stored = catalog.get_by_id(1).metadata
+        assert (stored.series, stored.series_index) == ("Curated", 4.0)
+
+    @pytest.mark.parametrize("selection", [None, ["publisher", "series", "series_index"]])
+    @pytest.mark.parametrize(
+        ("title", "by_isbn", "expected"),
+        [
+            ("Unrelated Novel", False, (None, None)),
+            ("Unrelated Novel", True, ("Cycle", 7.0)),
+            ("The Name of the Rose", False, ("Cycle", 7.0)),
+        ],
+    )
+    def test_apply_checks_candidate_not_query_or_selected_title(
+        self, catalog, client, sample_epub, selection, title, by_isbn, expected
+    ):
+        current = read_epub_metadata(sample_epub)
+        current.source_path = sample_epub
+        book_id = catalog.add_book(current, file_hash="rose")
+        candidate = MetadataCandidate(
+            BookMetadata(title=title, publisher="Other Press", series="Cycle", series_index=7.0),
+            confidence=0.99,
+            source="Open Library",
+            source_id="OL:1",
+        )
+        form = {"candidate_payload": serialize_candidate(candidate)}
+        if by_isbn:
+            form["isbn"] = "9780156001311"
+        else:
+            form["title"] = current.title
+        if selection is not None:
+            form.update(apply_fields_present="1", apply_fields=selection)
+        response = client.post(f"/books/{book_id}/enrich/apply", data=form)
+        assert response.status_code == 200
+        record = catalog.get_by_id(book_id)
+        assert record.output_path is not None
+        for metadata in (record.metadata, read_epub_metadata(record.output_path)):
+            assert metadata.publisher == "Other Press"
+            assert (metadata.series, metadata.series_index) == expected
 
     def test_edit_cancel_preserves_original(self, client):
         # Load the edit form (read-only, no changes)
