@@ -5,7 +5,9 @@ import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
+from ebooklib import epub
 
 from bookery.cli import cli
 from bookery.db.catalog import LibraryCatalog
@@ -98,6 +100,44 @@ class TestRematchValidation:
 
 class TestRematchQuietMode:
     """E2E tests for rematch in quiet mode (auto-accept)."""
+
+    @pytest.mark.parametrize("isbn_hit", [False, True])
+    def test_rematch_all_gates_series_before_writing_epub_and_catalog(
+        self, sample_epub: Path, tmp_path: Path, isbn_hit: bool
+    ) -> None:
+        # The file title is stale: only the catalog has the corrected title.
+        db = tmp_path / "books.db"
+        book = epub.read_epub(str(sample_epub))
+        book.add_metadata("DC", "identifier", "9780156001311", {"scheme": "ISBN"})
+        # EbookLib 0.20 loses the fixture's TOC link ID on read.
+        book.toc = [epub.Link("chap01.xhtml", "Chapter 1", "ch01")]
+        epub.write_epub(str(sample_epub), book)
+        original = sample_epub.read_bytes()
+        book_id = _import_book(sample_epub, db)
+        conn = open_library(db)
+        catalog = LibraryCatalog(conn)
+        catalog.update_book(book_id, source="user", title="Foucault's Pendulum")
+
+        candidate = _make_candidate("The Name of the Rose", "Umberto Eco", 0.99)
+        candidate.metadata.series = "Collected Works"
+        candidate.metadata.series_index = 3.0
+        with patch("bookery.cli.commands.rematch_cmd._create_provider") as factory:
+            provider = factory.return_value
+            provider.search_by_isbn.return_value = [candidate] if isbn_hit else []
+            provider.search_by_title_author.return_value = [candidate]
+            result = CliRunner().invoke(
+                cli, ["rematch", "--all", "-q", "--db", str(db), "-o", str(tmp_path / "out")]
+            )
+        assert result.exit_code == 0, result.output
+        provider.search_by_isbn.assert_called_once()
+        record = catalog.get_by_id(book_id)
+        assert record is not None and record.output_path is not None
+        expected = ("Collected Works", 3.0) if isbn_hit else (None, None)
+        for metadata in (record.metadata, read_epub_metadata(record.output_path)):
+            assert (metadata.series, metadata.series_index) == expected
+        assert ("series" in catalog.get_provenance(book_id)) == isbn_hit
+        assert sample_epub.read_bytes() == original
+        conn.close()
 
     def test_rematch_single_book_quiet(self, sample_epub: Path, tmp_path: Path) -> None:
         """Full pipeline: import -> rematch -> verify DB updated."""

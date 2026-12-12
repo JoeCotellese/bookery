@@ -198,6 +198,9 @@ the possible `verify --check-hash` mismatch) without counting the write as faile
 *Acceptance Criteria:*
 - Plugin interface for metadata lookup by ISBN, title+author
 - Results presented for user confirmation before applying
+- Only take a provider's series and position if the candidate title corresponds
+  to the book or the lookup succeeded by ISBN. This applies to both the catalog
+  and EPUB copies, not to direct edits.
 - Rate limiting and caching for external APIs
 - Core plugin candidates: Open Library, Google Books, Goodreads
 

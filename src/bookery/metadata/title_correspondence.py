@@ -48,6 +48,18 @@ class Correspondence:
     reason: str
 
 
+@dataclass(frozen=True)
+class SeriesIdentity:
+    """The provider result's identity, independent of the fields being applied."""
+
+    candidate_title: str
+    by_isbn: bool = False
+
+    def matches(self, book_title: str) -> bool:
+        """Only an actual ISBN lookup hit can stand in for title correspondence."""
+        return self.by_isbn or titles_correspond(book_title, self.candidate_title).corresponds
+
+
 def comparison_key(title: str) -> str:
     """Reduce a title to a form safe to compare across sources.
 

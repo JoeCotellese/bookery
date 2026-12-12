@@ -38,6 +38,7 @@ from bookery.core.remove import remove_book
 from bookery.db.status import STATUS_FINISHED, STATUS_READING, STATUS_UNREAD
 from bookery.metadata.candidate import MetadataCandidate
 from bookery.metadata.provider import MetadataProvider
+from bookery.metadata.title_correspondence import SeriesIdentity
 from bookery.metadata.types import BookMetadata
 from bookery.util.text import strip_html
 from bookery.web.browse import (
@@ -991,6 +992,9 @@ def enrich_candidate(book_id):
         )
 
     diffs = metadata_diff(book.metadata, candidate.metadata)
+    identity = SeriesIdentity(candidate.metadata.title, by_isbn=bool(isbn))
+    if not identity.matches(book.metadata.title):
+        diffs = [d for d in diffs if d.field not in ("series", "series_index")]
 
     template = (
         "_enrich_diff.html" if request.headers.get("HX-Request") else "enrich_candidate.html"
@@ -1138,12 +1142,20 @@ def enrich_apply(book_id):
     # and overlays only the selected fields, so "unchecked = keep current" is
     # literal in the EPUB write (#284). Skip-clear fields are dropped from the
     # selection so an empty provider value never clears a curated one (#125).
+    # Check the actual candidate before merging: an unchecked title would
+    # otherwise make every series appear to match the current book.
+    identity = SeriesIdentity(candidate.metadata.title, by_isbn=bool(isbn))
+    allow_series = identity.matches(book.metadata.title)
     if selection is None:
         proposed = candidate.metadata
+        if not allow_series:
+            proposed = replace(proposed, series=None, series_index=None)
         surviving_fields: list[str] | None = None
         cover_selected = True
     else:
         text_fields = [f for f in selection if f != "cover"]
+        if not allow_series:
+            text_fields = [f for f in text_fields if f not in ("series", "series_index")]
         surviving_fields = _filter_skip_clears(book.metadata, candidate.metadata, text_fields)
         proposed = replace(
             book.metadata,
@@ -1227,6 +1239,7 @@ def enrich_apply(book_id):
         book_id,
         source=candidate.source,
         confidence=candidate.confidence,
+        series_identity=identity,
         **update_fields,
     )
     catalog.set_output_path(book_id, write_result.path)

@@ -17,6 +17,7 @@ from bookery.formats.epub import (
 from bookery.metadata.normalizer import NormalizationResult, normalize_metadata
 from bookery.metadata.provider import MetadataProvider
 from bookery.metadata.series_heuristic import apply_series_heuristic
+from bookery.metadata.title_correspondence import SeriesIdentity
 from bookery.metadata.types import BookMetadata
 
 logger = logging.getLogger(__name__)
@@ -253,6 +254,7 @@ class MatchOneResult:
     error: str | None = None
     normalization: NormalizationResult | None = None
     cover_skipped: bool = False
+    series_identity: SeriesIdentity | None = None
 
 
 def match_one(
@@ -262,6 +264,7 @@ def match_one(
     output_dir: Path,
     *,
     fetch_covers: bool = True,
+    catalog_title: str | None = None,
 ) -> MatchOneResult:
     """Run the full match pipeline on a single EPUB.
 
@@ -277,6 +280,8 @@ def match_one(
             cover_url and embed it in the same write as the text fields. A
             failed fetch is non-fatal: text metadata still applies and
             ``cover_skipped`` is set on the result.
+        catalog_title: On rematch, compare against the catalog's title rather
+            than the potentially stale title in the EPUB.
 
     Returns:
         MatchOneResult with status, metadata, output_path, and error details.
@@ -314,6 +319,7 @@ def match_one(
         candidates = provider.search_by_isbn(search_meta.isbn)
         logger.debug("match_one: ISBN search returned %d candidates", len(candidates))
 
+    isbn_candidates = candidates
     if not candidates:
         candidates = provider.search_by_title_author(
             search_meta.title,
@@ -338,9 +344,16 @@ def match_one(
         epub_path.name,
     )
 
+    # Review can pick a URL result instead of one of the ISBN hits. Gate
+    # before the EPUB write, including any series inferred from this title.
+    identity = SeriesIdentity(
+        selected.title, by_isbn=any(c.metadata is selected for c in isbn_candidates)
+    )
+    if not identity.matches(catalog_title if catalog_title is not None else extracted.title):
+        selected = replace(selected, series=None, series_index=None)
     # Providers left series empty: infer it from title patterns. Stamped
     # source="heuristic" so catalog provenance shows it as inferred.
-    if apply_series_heuristic(selected):
+    elif apply_series_heuristic(selected):
         logger.debug(
             "match_one: heuristic series %r #%s for %s",
             selected.series,
@@ -374,6 +387,7 @@ def match_one(
             output_path=write_result.path,
             normalization=norm_result,
             cover_skipped=cover_skipped,
+            series_identity=identity,
         )
 
     logger.error("match_one: write failed %s: %s", epub_path.name, write_result.error)
