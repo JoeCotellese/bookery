@@ -235,7 +235,11 @@ This project uses Claude Code for development. If you use Claude Code or another
 2. Ensure linting passes: `uv run ruff check src/ tests/`
 3. Ensure type checking passes: `uv run pyright src/`
 4. Push your branch and open a PR against `main`
-4. PRs should include a summary of changes and a test plan
+5. PRs should include a summary of changes and a test plan
+
+CI (`.github/workflows/ci.yml`) runs the same three checks on every PR, and the `ci-passed` check must be green before merging to `main`. If you are not a repo collaborator, a maintainer has to approve each CI run before it starts.
+
+Maintainers: approving a run executes the PR's code, so read the diff first. Look closely at `pyproject.toml`, `uv.lock`, `conftest.py` and `.github/`. Run untrusted PRs in CI, not on your own machine.
 
 ## Releasing
 

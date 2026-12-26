@@ -1,0 +1,71 @@
+# ABOUTME: Runs tests, lint and type checks on pull requests and pushes to main.
+# ABOUTME: Uses pull_request with a read-only token and no secrets, so fork code is safe to run.
+name: CI
+
+# Never switch this to pull_request_target: that would run fork code with
+# access to the repo's secrets and a privileged token.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: unit
+            args: tests/unit
+          - name: web
+            args: tests/web
+          # Everything else, so a new directory under tests/ is never skipped.
+          - name: integration-e2e
+            args: tests --ignore=tests/unit --ignore=tests/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest ${{ matrix.args }}
+
+  static:
+    name: lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check src/ tests/
+      - run: uv run --no-sync pyright src/
+
+  # The one check the main ruleset requires. It runs even when a needed job
+  # fails, because GitHub treats a skipped required check as passing.
+  ci-passed:
+    name: ci-passed
+    if: always()
+    needs: [test, static]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+          STATIC_RESULT: ${{ needs.static.result }}
+        run: |
+          echo "test=$TEST_RESULT static=$STATIC_RESULT"
+          [ "$TEST_RESULT" = success ] && [ "$STATIC_RESULT" = success ]
