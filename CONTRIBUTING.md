@@ -235,11 +235,15 @@ This project uses Claude Code for development. If you use Claude Code or another
 2. Ensure linting passes: `uv run ruff check src/ tests/`
 3. Ensure type checking passes: `uv run pyright src/`
 4. Push your branch and open a PR against `main`
-4. PRs should include a summary of changes and a test plan
+5. PRs should include a summary of changes and a test plan
+
+CI (`.github/workflows/ci.yml`) runs the same three checks on every PR, and the `ci-passed` check must be green before merging to `main`. If you are not a repo collaborator, a maintainer has to approve each CI run before it starts.
+
+Maintainers: approving a run executes the PR's code, so read the diff first. Look closely at `pyproject.toml`, `uv.lock`, `conftest.py` and `.github/`. Run untrusted PRs in CI, not on your own machine.
 
 ## Releasing
 
-Bookery publishes to PyPI as `bookery-cli`. Bump `version` in `pyproject.toml`, merge, then push a CalVer tag (e.g. `git tag 2026.9.1 && git push origin 2026.9.1`). `.github/workflows/publish.yml` builds, smoke-tests the wheel, and uploads it.
+Bookery publishes to PyPI as `bookery-cli`. Bump `version` in `pyproject.toml`, run `uv lock` so CI's lockfile check passes, merge, then push a CalVer tag (e.g. `git tag 2026.9.1 && git push origin 2026.9.1`). `.github/workflows/publish.yml` builds, smoke-tests the wheel, and uploads it.
 
 Publishing uses PyPI Trusted Publishing, so no API token is stored. The one-time setup is a PyPI publisher for `bookery-cli` with owner `JoeCotellese`, repo `bookery`, workflow `publish.yml`, and a GitHub environment named `pypi`.
 
