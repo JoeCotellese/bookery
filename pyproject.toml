@@ -17,7 +17,8 @@ classifiers = [
 ]
 dependencies = [
     "click>=8.1",
-    "ebooklib>=0.18",
+    # 0.21 can leave incomplete EPUBs without raising an error (#347).
+    "ebooklib>=0.18,<0.21",
     "flask>=3.0",
     "httpx>=0.27",
     "luqum>=0.13",

@@ -67,7 +67,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
-    { name = "ebooklib", specifier = ">=0.18" },
+    { name = "ebooklib", specifier = ">=0.18,<0.21" },
     { name = "flask", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "luqum", specifier = ">=0.13" },
