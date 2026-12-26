@@ -37,6 +37,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # The vault-export tests skip themselves when pandoc is missing.
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends pandoc
+        if: matrix.name != 'web'
       - run: uv sync --locked
       - run: uv run --no-sync pytest ${{ matrix.args }}
 
