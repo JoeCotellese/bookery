@@ -243,7 +243,7 @@ Maintainers: approving a run executes the PR's code, so read the diff first. Loo
 
 ## Releasing
 
-Bookery publishes to PyPI as `bookery-cli`. Bump `version` in `pyproject.toml`, merge, then push a CalVer tag (e.g. `git tag 2026.9.1 && git push origin 2026.9.1`). `.github/workflows/publish.yml` builds, smoke-tests the wheel, and uploads it.
+Bookery publishes to PyPI as `bookery-cli`. Bump `version` in `pyproject.toml`, run `uv lock` so CI's lockfile check passes, merge, then push a CalVer tag (e.g. `git tag 2026.9.1 && git push origin 2026.9.1`). `.github/workflows/publish.yml` builds, smoke-tests the wheel, and uploads it.
 
 Publishing uses PyPI Trusted Publishing, so no API token is stored. The one-time setup is a PyPI publisher for `bookery-cli` with owner `JoeCotellese`, repo `bookery`, workflow `publish.yml`, and a GitHub environment named `pypi`.
 
