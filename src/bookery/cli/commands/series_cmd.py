@@ -23,7 +23,11 @@ from bookery.db.mapping import BookRecord
 from bookery.formats.epub import EpubReadError, read_calibre_series, write_epub_metadata
 from bookery.metadata.candidate import MetadataCandidate
 from bookery.metadata.series_heuristic import HEURISTIC_SOURCE, infer_series_from_title
-from bookery.metadata.title_correspondence import leading_book_number, titles_correspond
+from bookery.metadata.title_correspondence import (
+    SeriesIdentity,
+    leading_book_number,
+    titles_correspond,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -341,6 +345,9 @@ def series_backfill(
                     identity_confirmed=lookup.identity_confirmed,
                 )
                 source = provenance["series"]
+                identity = SeriesIdentity(
+                    lookup.candidate.metadata.title, by_isbn=lookup.identity_confirmed
+                )
             else:
                 guess = infer_series_from_title(title or "")
                 if guess is None:
@@ -356,6 +363,7 @@ def series_backfill(
                     fields["series_index"] = guess.series_index
                 provenance = dict.fromkeys(fields, HEURISTIC_SOURCE)
                 source = HEURISTIC_SOURCE
+                identity = SeriesIdentity(title)
 
             index_note = f" #{fields['series_index']:g}" if "series_index" in fields else ""
             if dry_run:
@@ -370,6 +378,7 @@ def series_backfill(
                 record.id,
                 source=source,
                 provenance=provenance,
+                series_identity=identity,
                 respect_locked=True,
                 **fields,
             )

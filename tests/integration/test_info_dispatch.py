@@ -58,6 +58,16 @@ class TestInfoCatalogAndPathTogether:
         assert result.exit_code == 0, result.output
         assert "Cataloged Book" in result.output
 
+    def test_info_set_series_requires_no_title_evidence(self, db_path: Path) -> None:
+        result = CliRunner().invoke(
+            cli, ["info", "1", "--db", str(db_path), "--set", "series=My Collection"]
+        )
+        assert result.exit_code == 0, result.output
+        conn = open_library(db_path)
+        record = LibraryCatalog(conn).get_by_id(1)
+        conn.close()
+        assert record is not None and record.metadata.series == "My Collection"
+
     def test_info_path_reads_disk_metadata_directly(
         self,
         db_path: Path,

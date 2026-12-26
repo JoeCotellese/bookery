@@ -1877,6 +1877,21 @@ class TestDiffPanelCheckboxes:
         assert response.status_code == 200
         return response.data.decode()
 
+    def test_noncorresponding_series_not_offered(self, mock_catalog, client, open_library):
+        mock_catalog.get_by_id.return_value = make_book(1, title="Dune")
+        candidate = make_candidate(title="The Hobbit", source="Open Library", source_id="OL:1")
+        candidate.metadata.series = "Middle Earth"
+        candidate.metadata.series_index = 1.0
+        open_library.by_title_author = [candidate]
+        response = client.get(
+            "/books/1/enrich/candidate",
+            query_string={"provider": "Open Library", "title": "Dune", "candidate_id": "OL:1"},
+        )
+        assert response.status_code == 200
+        assert b'value="title"' in response.data
+        assert b'value="series"' not in response.data
+        assert b'value="series_index"' not in response.data
+
     def test_changed_rows_have_checked_checkboxes(self, mock_catalog, client, open_library):
         candidate = make_candidate(
             title="New Title",

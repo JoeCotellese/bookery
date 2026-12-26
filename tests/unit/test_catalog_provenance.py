@@ -154,3 +154,24 @@ def test_update_book_without_source_leaves_provenance_unchanged(catalog) -> None
     after = catalog.get_provenance(book_id)["title"].source
     assert before == after
     assert "description" not in catalog.get_provenance(book_id)
+
+
+@pytest.mark.parametrize("identity", [{}, {"title": "The Hobbit"}])
+def test_provider_series_needs_correspondence_to_the_original_title(catalog, identity) -> None:
+    book_id = _add(catalog)
+    catalog.update_book(book_id, source="user", series="Curated", series_index=2.0)
+
+    written = catalog.update_book(
+        book_id,
+        source="another_provider",
+        publisher="Ace",
+        series="Elsewhere",
+        series_index=7.0,
+        **identity,
+    )
+
+    assert "publisher" in written
+    assert not {"series", "series_index"}.intersection(written)
+    stored = catalog.get_by_id(book_id).metadata
+    assert (stored.series, stored.series_index) == ("Curated", 2.0)
+    assert catalog.get_provenance(book_id)["series"].source == "user"

@@ -331,3 +331,18 @@ class TestMatchOneSeriesHeuristic:
         assert result.metadata.series == "Provider Series"
         assert result.metadata.series_index == 1.0
         assert "provenance_series" not in result.metadata.identifiers
+
+    def test_unrelated_title_cannot_supply_a_series_by_heuristic(self, tmp_path: Path) -> None:
+        candidate = _make_candidate("Other Story (Trilogy #3)", "Test Author", 0.95)
+        provider = MagicMock()
+        provider.search_by_title_author.return_value = [candidate]
+        review = MagicMock()
+        review.review.return_value = candidate.metadata
+
+        result = match_one(_make_epub(tmp_path), provider, review, tmp_path / "output")
+
+        assert result.status == "matched"
+        assert result.metadata is not None
+        assert result.metadata.series is None
+        assert result.metadata.series_index is None
+        assert "provenance_series" not in result.metadata.identifiers
