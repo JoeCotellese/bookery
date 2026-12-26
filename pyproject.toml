@@ -21,11 +21,15 @@ dependencies = [
     "flask>=3.0",
     "httpx>=0.27",
     "luqum>=0.13",
+    # Not imported directly: sets a patched minimum for ebooklib's XML parser.
+    "lxml>=6.1.0",
     "mobi>=0.4",
     "openai>=1.0",
     "pdfplumber>=0.11",
+    # Not imported directly: sets a patched minimum for pdfplumber's image library.
+    "pillow>=13.0.0",
     "pydantic>=2.0",
-    "pypdf>=5.0",
+    "pypdf>=7.2.0",
     "pyyaml>=6.0",
     "rich>=13.0",
     "wordninja>=2.0",
