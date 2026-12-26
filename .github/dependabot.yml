@@ -15,7 +15,8 @@ updates:
         applies-to: version-updates
         update-types: [minor, patch]
         # EbookLib 0.21 fails pyright (#338); keep it from blocking the group.
-        exclude-patterns: [ebooklib]
+        # pytest 9.2 makes anyio's plugin emit a deprecation warning.
+        exclude-patterns: [ebooklib, pytest]
   - package-ecosystem: github-actions
     directory: /
     schedule:
