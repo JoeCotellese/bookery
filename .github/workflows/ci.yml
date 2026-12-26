@@ -56,12 +56,22 @@ jobs:
       - run: uv run --no-sync ruff check src/ tests/
       - run: uv run --no-sync pyright src/
 
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
   # The one check the main ruleset requires. It runs even when a needed job
   # fails, because GitHub treats a skipped required check as passing.
   ci-passed:
     name: ci-passed
     if: always()
-    needs: [test, static]
+    needs: [test, static, dependency-review]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -69,6 +79,9 @@ jobs:
         env:
           TEST_RESULT: ${{ needs.test.result }}
           STATIC_RESULT: ${{ needs.static.result }}
+          REVIEW_RESULT: ${{ needs.dependency-review.result }}
+          # Dependency review compares a PR to its base, so it skips pushes.
+          REVIEW_EXPECTED: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}
         run: |
-          echo "test=$TEST_RESULT static=$STATIC_RESULT"
-          [ "$TEST_RESULT" = success ] && [ "$STATIC_RESULT" = success ]
+          echo "test=$TEST_RESULT static=$STATIC_RESULT review=$REVIEW_RESULT"
+          [ "$TEST_RESULT" = success ] && [ "$STATIC_RESULT" = success ] && [ "$REVIEW_RESULT" = "$REVIEW_EXPECTED" ]

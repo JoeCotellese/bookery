@@ -237,9 +237,17 @@ This project uses Claude Code for development. If you use Claude Code or another
 4. Push your branch and open a PR against `main`
 5. PRs should include a summary of changes and a test plan
 
-CI (`.github/workflows/ci.yml`) runs the same three checks on every PR, and the `ci-passed` check must be green before merging to `main`. If you are not a repo collaborator, a maintainer has to approve each CI run before it starts.
+CI (`.github/workflows/ci.yml`) runs the same three checks plus a dependency review on every PR, and the `ci-passed` check must be green before merging to `main`. If you are not a repo collaborator, a maintainer has to approve each CI run before it starts.
 
 Maintainers: approving a run executes the PR's code, so read the diff first. Look closely at `pyproject.toml`, `uv.lock`, `conftest.py` and `.github/`. Run untrusted PRs in CI, not on your own machine.
+
+## Dependencies
+
+- `uv.lock` pins exact versions. Change dependencies only through a PR that updates it.
+- Wait 7 days before taking a new release, because malicious releases are often caught within days. Security fixes skip the wait. Dependabot (`.github/dependabot.yml`) follows both rules.
+- Use minimum versions (`>=`) in `pyproject.toml`, not exact pins. PyPI installs ignore `uv.lock`, so an exact pin would hold users on a vulnerable version.
+- When a package that parses untrusted files gets a serious security fix, raise its minimum in `pyproject.toml` too.
+- CI fails a PR that introduces a package version with a known high or critical vulnerability.
 
 ## Releasing
 

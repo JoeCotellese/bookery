@@ -1,0 +1,27 @@
+# ABOUTME: Configures weekly Dependabot updates for Python packages and GitHub Actions.
+# ABOUTME: New releases wait 7 days before a PR opens; security updates skip that wait.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 7
+    groups:
+      # Major versions get their own PRs so they can be reviewed one at a time.
+      python-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        # EbookLib 0.21 fails pyright (#338); keep it from blocking the group.
+        exclude-patterns: [ebooklib]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
