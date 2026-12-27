@@ -35,7 +35,7 @@ wheels = [
 
 [[package]]
 name = "bookery-cli"
-version = "2026.12.1"
+version = "2026.12.2"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
