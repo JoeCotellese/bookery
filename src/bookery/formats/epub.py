@@ -3,10 +3,14 @@
 
 import contextlib
 import logging
+import posixpath
+import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from copy import copy
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import ebooklib
 from ebooklib import epub
@@ -544,6 +548,41 @@ def _write_cover_image(book: epub.EpubBook, cover_image: bytes) -> None:
     book.set_cover(f"cover.{ext}", cover_image, create_page=False)
 
 
+def _normalize_zip_members(source: Path, destination: Path) -> None:
+    """Write canonical archive member names without changing manifest-relative hrefs."""
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(destination, "w") as output:
+        names: set[str] = set()
+        for member in original.infolist():
+            name = posixpath.normpath(member.filename)
+            if name in (".", "..") or name.startswith(("../", "/")) or name in names:
+                raise EpubReadError("EPUB has an invalid or conflicting archive member path")
+            names.add(name)
+            copy_info = copy(member)
+            copy_info.filename = name + "/" if member.is_dir() else name
+            with original.open(member) as data, output.open(copy_info, "w") as target:
+                shutil.copyfileobj(data, target)
+
+
+def _write_epub_preserving_relative_resources(path: Path, book: epub.EpubBook) -> None:
+    # EbookLib prepends EPUB/ to every item name, so a manifest item with href
+    # ../js/kobo.js is written under the literal ZIP member EPUB/../js/kobo.js.
+    # EbookLib's own reader resolves that href to js/kobo.js instead (#265).
+    if not any(".." in PurePosixPath(item.file_name).parts for item in book.get_items()):
+        epub.write_epub(str(path), book)
+        return
+
+    # Stage the special-case rewrite so a conflicting name cannot destroy the
+    # original. Member normalization acts only inside the ZIP archive.
+    path = path.resolve()
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        generated = Path(directory) / "generated.epub"
+        normalized = Path(directory) / "normalized.epub"
+        epub.write_epub(str(generated), book)
+        _normalize_zip_members(generated, normalized)
+        shutil.copymode(path, normalized)
+        normalized.replace(path)
+
+
 def write_epub_metadata(path: Path, metadata: BookMetadata) -> None:
     """Write metadata fields into an existing EPUB file.
 
@@ -613,6 +652,6 @@ def write_epub_metadata(path: Path, metadata: BookMetadata) -> None:
     _scrub_none_guide(book)
 
     try:
-        epub.write_epub(str(path), book)
+        _write_epub_preserving_relative_resources(path, book)
     except Exception as exc:
         raise EpubReadError(f"Failed to write EPUB: {path}: {exc}") from exc
