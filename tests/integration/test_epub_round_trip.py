@@ -95,3 +95,19 @@ class TestEpubRoundTrip:
         assert len(results) >= 1
         assert len(errors) >= 1
         assert any(r.title == "The Name of the Rose" for r in results)
+
+    def test_parent_relative_resource_survives_metadata_round_trip(
+        self, parent_relative_epub: Path
+    ) -> None:
+        """A resource outside the OPF directory remains available on rewrite (#265)."""
+        import zipfile
+
+        ebook = parent_relative_epub
+        assert read_epub_metadata(ebook).title == "The Name of the Rose"
+        write_epub_metadata(ebook, BookMetadata(title="Renamed"))
+        assert read_epub_metadata(ebook).title == "Renamed"
+        with zipfile.ZipFile(ebook) as archive:
+            assert archive.read("js/kobo.js") == b"const synthetic = 1;"
+            assert "EPUB/../js/kobo.js" not in archive.namelist()
+            assert archive.getinfo("mimetype").compress_type == zipfile.ZIP_STORED
+            assert archive.namelist()[0] == "mimetype"
