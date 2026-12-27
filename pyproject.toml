@@ -1,6 +1,6 @@
 [project]
 name = "bookery-cli"
-version = "2026.12.2"
+version = "2026.12.3"
 description = "CLI-first ebook library manager with Kobo sync, inspired by beets and Calibre"
 readme = "README.md"
 authors = [
@@ -40,6 +40,7 @@ dependencies = [
 Homepage = "https://github.com/JoeCotellese/bookery"
 Repository = "https://github.com/JoeCotellese/bookery"
 Issues = "https://github.com/JoeCotellese/bookery/issues"
+Changelog = "https://github.com/JoeCotellese/bookery/releases"
 
 [project.scripts]
 bookery = "bookery.cli:cli"
