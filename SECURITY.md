@@ -2,20 +2,24 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes go into the latest release of
+[`bookery-cli`](https://pypi.org/project/bookery-cli/) only. Older releases do
+not get backported fixes, so upgrade to the latest version first:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+```bash
+uv tool upgrade bookery-cli
+```
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please do not open a public issue for a security problem. Use GitHub's
+[private vulnerability report form](https://github.com/JoeCotellese/bookery/security/advisories/new)
+instead. Only the maintainer and people added to the report can see it.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Include:
+
+- The Bookery version (`bookery --version`) and your operating system
+- What an attacker could do, and what they need to do it
+- Steps to reproduce, with a sample file if the problem involves one
+
+Bookery is maintained by one person, so response times vary.
