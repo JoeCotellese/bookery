@@ -1,6 +1,7 @@
 # ABOUTME: Shared pytest fixtures for Bookery tests.
 # ABOUTME: Provides sample EPUB files (valid and corrupt) for testing.
 
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,23 @@ def sample_epub(tmp_path: Path) -> Path:
     filepath = tmp_path / "name_of_the_rose.epub"
     epub.write_epub(str(filepath), book)
     return filepath
+
+
+@pytest.fixture
+def parent_relative_epub(sample_epub: Path, tmp_path: Path) -> Path:
+    """Create an EPUB with a resource at archive root referenced from the OPF."""
+    ebook = tmp_path / "parent-relative.epub"
+    manifest_entry = (
+        b'<item id="kobo-script" href="../js/kobo.js" media-type="application/javascript"/>'
+    )
+    with zipfile.ZipFile(sample_epub) as original, zipfile.ZipFile(ebook, "w") as dest:
+        for item in original.infolist():
+            data = original.read(item)
+            if item.filename.endswith(".opf"):
+                data = data.replace(b"</manifest>", manifest_entry + b"</manifest>")
+            dest.writestr(item, data)
+        dest.writestr("js/kobo.js", b"const synthetic = 1;")
+    return ebook
 
 
 @pytest.fixture
