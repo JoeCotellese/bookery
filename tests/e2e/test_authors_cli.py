@@ -212,6 +212,20 @@ class TestAuthorsFixSort:
         assert read_creator_file_as(good) == [("Sanderson, Brandon", "Sanderson, Brandon")]
         assert "Updated file-as for 1 book(s)." in result.output
 
+    def test_parent_relative_resource_is_preserved(
+        self, parent_relative_epub: Path, tmp_path: Path
+    ) -> None:
+        db_path = tmp_path / "lib.db"
+        _seed(db_path, "The Name of the Rose", ["Umberto Eco"], parent_relative_epub)
+
+        result = CliRunner().invoke(cli, ["--db", str(db_path), "authors", "fix-sort", "--apply"])
+
+        assert result.exit_code == 0, result.output
+        assert "Updated file-as for 1 book(s)." in result.output
+        assert read_creator_file_as(parent_relative_epub) == [("Umberto Eco", "Eco, Umberto")]
+        with zipfile.ZipFile(parent_relative_epub) as archive:
+            assert archive.read("js/kobo.js") == b"const synthetic = 1;"
+
     def test_coauthors_left_intact(self, tmp_path: Path) -> None:
         epub_path = tmp_path / "barbarians.epub"
         _make_epub(epub_path, "Barbarians", ["Bryan Burrough", "John Helyar"])

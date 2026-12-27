@@ -47,6 +47,12 @@ def _build_epub_with_meta(path: Path, extra_meta: list[dict]) -> None:
 class TestWriteEpubMetadata:
     """Tests for EPUB metadata writing."""
 
+    def test_write_parent_relative_resource_twice(self, parent_relative_epub: Path) -> None:
+        """Subsequent metadata edits keep the package-relative resource readable."""
+        for title in ("First", "Second"):
+            write_epub_metadata(parent_relative_epub, BookMetadata(title=title))
+            assert read_epub_metadata(parent_relative_epub).title == title
+
     def test_write_updates_title(self, sample_epub: Path) -> None:
         """Writing new metadata updates the title in the EPUB."""
         original = read_epub_metadata(sample_epub)
