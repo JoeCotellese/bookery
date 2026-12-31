@@ -4,12 +4,63 @@
 import shutil
 from pathlib import Path
 
-from bookery.formats.epub import read_epub_metadata, write_epub_metadata
+import pytest
+from ebooklib import epub
+
+from bookery.formats.epub import EpubReadError, read_epub_metadata, write_epub_metadata
 from bookery.metadata import BookMetadata
 
 
 class TestEpubRoundTrip:
     """Integration tests exercising full metadata round-trip on real files."""
+
+    @pytest.mark.parametrize("raises", [False, True])
+    def test_partial_epub_write_preserves_book(
+        self, sample_epub: Path, monkeypatch: pytest.MonkeyPatch, raises: bool
+    ) -> None:
+        original = sample_epub.read_bytes()
+
+        def partial_write(path: str, book: epub.EpubBook) -> bool:
+            Path(path).write_bytes(b"partial")
+            if raises:
+                raise OSError("disk full")
+            return False
+
+        monkeypatch.setattr(epub, "write_epub", partial_write)
+        with pytest.raises(EpubReadError, match="Failed to write EPUB") as exc:
+            write_epub_metadata(sample_epub, BookMetadata(title="Changed"))
+
+        assert str(sample_epub) in str(exc.value)
+        assert ("disk full" if raises else "returned False") in str(exc.value)
+        assert sample_epub.read_bytes() == original
+        assert list(sample_epub.parent.iterdir()) == [sample_epub]
+
+    def test_partial_epub_from_ebooklib_io_error_is_removed(
+        self, sample_epub: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        original = sample_epub.read_bytes()
+
+        def fail_after_open(writer: epub.EpubWriter) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(epub.EpubWriter, "_write_container", fail_after_open)
+        with pytest.warns(UserWarning), pytest.raises(EpubReadError, match="returned False"):
+            write_epub_metadata(sample_epub, BookMetadata(title="Changed"))
+
+        assert sample_epub.read_bytes() == original
+        assert list(sample_epub.parent.iterdir()) == [sample_epub]
+
+    def test_write_accepts_none_from_ebooklib(
+        self, sample_epub: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write = epub.write_epub
+
+        def legacy_write(path: str, book: epub.EpubBook) -> None:
+            write(path, book)
+
+        monkeypatch.setattr(epub, "write_epub", legacy_write)
+        write_epub_metadata(sample_epub, BookMetadata(title="Changed"))
+        assert read_epub_metadata(sample_epub).title == "Changed"
 
     def test_full_metadata_round_trip(self, sample_epub: Path) -> None:
         """Read metadata, modify all fields, write back, verify all persisted."""
