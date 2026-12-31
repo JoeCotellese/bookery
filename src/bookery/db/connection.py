@@ -77,7 +77,7 @@ def open_library(
     Args:
         path: Path to the database file. Defaults to ~/.bookery/library.db.
         check_same_thread: If False, allow connection use across threads.
-            Set to False for web servers where requests run on worker threads.
+            This does not serialize access. Web requests use separate connections.
 
     Returns:
         A configured sqlite3.Connection.

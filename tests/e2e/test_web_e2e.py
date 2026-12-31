@@ -1,9 +1,13 @@
 # ABOUTME: End-to-end tests for the `bookery serve` web UI command.
 # ABOUTME: Verifies CLI help, missing DB error, and full browse-search-detail flow.
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Barrier
 
 from click.testing import CliRunner
+from flask import Flask
 
 from bookery.cli import cli
 from bookery.db.catalog import LibraryCatalog
@@ -30,6 +34,38 @@ class TestWebE2E:
         assert result.exit_code != 0
         assert "No library found" in result.output
         assert "Traceback" not in result.output
+
+    def test_serve_uses_separate_connections_for_concurrent_covers(self, tmp_path, monkeypatch):
+        db_path = tmp_path / "library.db"
+        with closing(open_library(db_path)) as conn:
+            book_id = LibraryCatalog(conn).add_book(
+                BookMetadata(title="Dune", source_path=tmp_path / "dune.epub"), file_hash="dune"
+            )
+
+        # Force the lookups to overlap. A shared connection can return 200 by chance.
+        ready = Barrier(2, timeout=10)
+        connections = []
+        get_by_id = LibraryCatalog.get_by_id
+
+        def lookup(catalog, book_id):
+            connections.append(catalog._conn)
+            ready.wait()
+            return get_by_id(catalog, book_id)
+
+        def run(app, **kwargs):
+            def cover(row_id):
+                return app.test_client().get(f"/books/{row_id}/cover").status_code
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                assert list(pool.map(cover, [book_id, book_id + 1])) == [200, 404]
+
+        monkeypatch.setattr("bookery.cli.commands.serve_cmd.build_active_providers", lambda: {})
+        monkeypatch.setattr(LibraryCatalog, "get_by_id", lookup)
+        monkeypatch.setattr(Flask, "run", run)
+        runner = CliRunner()
+        result = runner.invoke(cli, ["serve", "--db", str(db_path)], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        assert connections[0] is not connections[1]
 
     def test_full_browse_search_detail_flow(self, tmp_path) -> None:
         """Full user journey: browse list, search, view detail."""
