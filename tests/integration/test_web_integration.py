@@ -1,6 +1,7 @@
 # ABOUTME: Integration tests for the Flask web UI with a real SQLite database.
 # ABOUTME: Validates the full stack from HTTP request through catalog to rendered HTML.
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,20 @@ def client(populated_catalog):
 
 
 class TestWebIntegration:
+    def test_catalog_reuses_one_connection_and_closes_it_on_error(self, tmp_path):
+        app = create_app(tmp_path / "library.db")
+        conn = None
+        with pytest.raises(RuntimeError, match="interrupted"), app.test_request_context():
+            catalog = app.config["CATALOG"]
+            conn = catalog._conn
+            assert catalog.count_books() == 0
+            assert catalog._conn is conn
+            raise RuntimeError("interrupted")
+
+        assert conn is not None
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+
     def test_book_list_shows_all_books(self, client):
         response = client.get("/books")
         html = response.data.decode()
