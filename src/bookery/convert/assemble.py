@@ -8,7 +8,9 @@ from pathlib import Path
 
 from ebooklib import epub
 
+from bookery.convert.errors import ConvertError
 from bookery.convert.types import Article, MagazineDoc
+from bookery.formats.epub import EpubReadError, write_epub_atomic
 
 CSS_FILENAME = "kobo.css"
 CSS_PACKAGE = "bookery.convert.assets"
@@ -113,5 +115,8 @@ def assemble(
     book.spine = ["nav", *chapter_items]
 
     out_path = out_dir / f"{stem}.epub"
-    epub.write_epub(str(out_path), book)
+    try:
+        write_epub_atomic(out_path, book)
+    except EpubReadError as exc:
+        raise ConvertError(str(exc)) from exc
     return out_path
