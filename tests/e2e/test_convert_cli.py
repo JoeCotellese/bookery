@@ -4,6 +4,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 from ebooklib import epub
 
@@ -189,6 +190,32 @@ class TestConvertCliSkip:
 
 class TestConvertCliErrors:
     """E2E tests for error handling."""
+
+    def test_partial_epub_is_not_marked_converted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        source = tmp_path / "book.mobi"
+        source.write_bytes(b"fake mobi")
+        output = tmp_path / "output"
+        extracted = tmp_path / "extracted"
+        extracted.mkdir()
+        html = extracted / "book.html"
+        html.write_text("<html><body>Chapter</body></html>")
+        unpacked = MobiExtractResult(tempdir=extracted, format="html", html_path=html)
+
+        def partial_write(path: str, book: epub.EpubBook) -> bool:
+            Path(path).write_bytes(b"partial")
+            return False
+
+        monkeypatch.setattr(epub, "write_epub", partial_write)
+        with patch("bookery.core.converter.extract_mobi", return_value=unpacked):
+            result = CliRunner().invoke(cli, ["convert", str(source), "-o", str(output)])
+
+        assert result.exit_code == 1, result.output
+        assert "Failed to write EPUB" in result.output
+        assert "1 error" in result.output
+        assert not list(output.iterdir())
 
     def test_error_output_for_corrupt_file(self, tmp_path: Path) -> None:
         """Shows error for corrupt/DRM MOBI files."""
