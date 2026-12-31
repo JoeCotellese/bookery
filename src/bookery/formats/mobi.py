@@ -16,6 +16,7 @@ from pathlib import Path
 from ebooklib import epub
 from mobi.kindleunpack import unpackBook, unpackException
 
+from bookery.formats.epub import write_epub_atomic
 from bookery.metadata.types import BookMetadata
 from bookery.util.text import strip_html
 
@@ -555,5 +556,5 @@ def assemble_epub_from_html(
         book.add_item(epub.EpubNav())
         book.spine = [*(["cover"] if has_cover else []), "nav", chapter]
 
-    epub.write_epub(str(output_path), book)
+    write_epub_atomic(output_path, book)
     return output_path

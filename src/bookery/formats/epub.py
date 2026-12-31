@@ -2,7 +2,11 @@
 # ABOUTME: Defensive wrapper that handles malformed files gracefully.
 
 import contextlib
+import gc
 import logging
+import os
+import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import replace
@@ -19,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class EpubReadError(Exception):
-    """Raised when an EPUB file cannot be read or parsed."""
+    """Raised when an EPUB file cannot be read, parsed, or written."""
 
 
 def _get_metadata_value(book: epub.EpubBook, namespace: str, name: str) -> str | None:
@@ -611,8 +615,26 @@ def write_epub_metadata(path: Path, metadata: BookMetadata) -> None:
     _fix_toc_uids(book)
     _scrub_none_metadata(book)
     _scrub_none_guide(book)
+    write_epub_atomic(path, book)
 
+
+def write_epub_atomic(path: Path, book: epub.EpubBook) -> None:
+    """Publish a complete EPUB or leave the destination untouched."""
     try:
-        epub.write_epub(str(path), book)
+        # Resolve before replacing so writes through a symlink preserve the link.
+        target = path.resolve()
+        with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+            staged = Path(directory) / "book.tmp"
+            # EbookLib can return False after a partial write. Older versions
+            # can return None on success.
+            if epub.write_epub(str(staged), book) is False:
+                if os.name == "nt":
+                    # EbookLib 0.20 can keep the ZIP writer in a traceback
+                    # cycle. Windows cannot unlink the file until it closes.
+                    gc.collect()
+                raise OSError("ebooklib.write_epub returned False")
+            if target.exists():
+                shutil.copymode(target, staged)
+            staged.replace(target)
     except Exception as exc:
         raise EpubReadError(f"Failed to write EPUB: {path}: {exc}") from exc

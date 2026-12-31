@@ -1,4 +1,5 @@
 # ABOUTME: Unit tests for convert.assemble — EPUB produced from MagazineDoc via ebooklib.
+# ABOUTME: Verifies the assembled book and protects existing output when writing fails.
 
 import zipfile
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 from ebooklib import ITEM_DOCUMENT, epub
 
 from bookery.convert.assemble import assemble
+from bookery.convert.errors import ConvertError
 from bookery.convert.types import Article, MagazineDoc
 
 
@@ -39,6 +41,29 @@ def test_assemble_writes_valid_epub(tmp_path: Path, sample_doc: MagazineDoc) -> 
     with zipfile.ZipFile(path) as zf:
         names = zf.namelist()
         assert any("kobo.css" in n for n in names)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_assemble_rejects_partial_epub(
+    tmp_path: Path, sample_doc: MagazineDoc, monkeypatch: pytest.MonkeyPatch, existing: bool
+) -> None:
+    dest = tmp_path / "book.epub"
+    if existing:
+        dest.write_bytes(b"previous book")
+
+    def partial_write(path: str, book: epub.EpubBook) -> bool:
+        Path(path).write_bytes(b"partial")
+        return False
+
+    monkeypatch.setattr(epub, "write_epub", partial_write)
+    with pytest.raises(ConvertError, match="Failed to write EPUB") as exc:
+        assemble(sample_doc, tmp_path, stem="book")
+
+    assert str(dest) in str(exc.value)
+    assert "returned False" in str(exc.value)
+    assert list(tmp_path.iterdir()) == ([dest] if existing else [])
+    if existing:
+        assert dest.read_bytes() == b"previous book"
 
 
 def test_assemble_has_chapter_files(tmp_path: Path, sample_doc: MagazineDoc) -> None:
